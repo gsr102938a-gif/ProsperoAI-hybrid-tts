@@ -875,7 +875,7 @@ $('preview-send').onclick=()=>{newConversation();$('prompt').value='Tell me a st
 
 let savedKokoroVoice='af_heart',savedChatterboxVoice='cemo',savedChatterboxLanguage='en',customChatterboxVoiceAvailable=false,savedAudioDuration=0,savedAudioSeed=42,savedAudioOptions='',savedSdSeed=42,savedSdSize='0,0',savedSdUpscale=false;
 let savedWebSearch=false,savedWebSearchTimeout=15,savedSearchScopes=511;
-let savedKvCache='auto';
+let savedKvCache='auto',savedHttpPort=11434;
 // Scope bit order follows the search engine: web through image.
 const SEARCH_SCOPES=[['web','General web'],['code','Code hosting'],['video','Video'],['reference','Reference'],['qa','Question sites'],['package','Packages'],['paper','Papers'],['music','Music'],['image','Images']];
 function searchScopeMask(checked){let mask=0;SEARCH_SCOPES.forEach(([id],index)=>{if(checked[id])mask|=1<<index;});return mask;}
@@ -885,7 +885,7 @@ function currentSearchScopeMask(){const checked={};for(const [id] of SEARCH_SCOP
 let runtimeSettingsQueue=Promise.resolve();
 function runtimeSettings(change){const result=runtimeSettingsQueue.then(()=>applyRuntimeSettings(change));runtimeSettingsQueue=result.catch(()=>{});return result;}
 async function applyRuntimeSettings(change) {
-  const controls = ['runtime-context','runtime-kv','length','runtime-thinking','runtime-idle-unload','runtime-audio-duration','runtime-audio-seed','audio-options','sd-seed','sd-size','sd-upscale','workspace-voice','web-search-enabled','web-search-timeout'].map($).filter(Boolean);
+  const controls = ['runtime-context','runtime-kv','length','runtime-thinking','runtime-idle-unload','runtime-audio-duration','runtime-audio-seed','audio-options','sd-seed','sd-size','sd-upscale','workspace-voice','web-search-enabled','web-search-timeout','server-port','server-port-save'].map($).filter(Boolean);
   controls.forEach(el => el.disabled = true);
   try {
     const response = await api('/api/settings/runtime', change ? {method:'POST',body:JSON.stringify(change)} : {});
@@ -915,14 +915,17 @@ async function applyRuntimeSettings(change) {
     savedKokoroVoice = settings.kokoro_voice || 'af_heart';
     savedChatterboxVoice = settings.chatterbox_voice || 'cemo';
     savedChatterboxLanguage = settings.chatterbox_language || 'en';
+    if(settings.http_port!==undefined){savedHttpPort=Number(settings.http_port)||11434;if($('server-port'))$('server-port').value=String(savedHttpPort);}
     if(settings.chatterbox_languages)window.prosperoChatterboxLanguages=settings.chatterbox_languages;
     window.prosperoRuntimeVoiceCatalog={kokoro:settings.kokoro_voices||[],chatterbox:settings.chatterbox_voices||[]};
     populateWorkspaceVoicePicker(current?.model || selectedModel);
     $('runtime-feedback').textContent = '';
     if($('workspace-voice-feedback'))$('workspace-voice-feedback').textContent = '';
     stageWorkspaceSettings();
+    return true;
   } catch (error) {
     if(change?.kv!==undefined&&$('runtime-kv'))$('runtime-kv').value=savedKvCache;
+    if(change?.http_port!==undefined&&$('server-port'))$('server-port').value=String(savedHttpPort);
     if(change?.audio_duration_sec!==undefined&&$('runtime-audio-duration'))$('runtime-audio-duration').value=String(savedAudioDuration);
     if(change?.audio_seed!==undefined&&$('runtime-audio-seed'))$('runtime-audio-seed').value=String(savedAudioSeed);
     if(change?.audio_options!==undefined&&$('audio-options'))$('audio-options').value=savedAudioOptions;
@@ -935,6 +938,7 @@ async function applyRuntimeSettings(change) {
     if(change?.chatterbox_voice||change?.chatterbox_language)populateWorkspaceVoicePicker(current?.model || selectedModel);
     $('runtime-feedback').textContent = error.message;
     if($('workspace-voice-feedback'))$('workspace-voice-feedback').textContent = error.message;
+    return false;
   }
   finally { controls.forEach(el => el.disabled = false); }
 }
@@ -1091,6 +1095,22 @@ function populateWorkspaceLanguagePicker(){
   select.onchange=()=>{savedChatterboxLanguage=select.value;};
 }
 async function refreshCustomChatterboxVoice(){try{const response=await api('/api/voices/chatterbox/custom');customChatterboxVoiceAvailable=Boolean((await response.json()).available);populateWorkspaceVoicePicker(current?.model||selectedModel);if(!customChatterboxVoiceAvailable&&savedChatterboxVoice==='custom')$('workspace-voice-feedback').textContent='Upload a voice sample to use My voice.';}catch(error){$('workspace-voice-feedback').textContent=error.message;}}
+async function saveServerPort(){
+  const input=$('server-port'),feedback=$('server-port-feedback');
+  if(!input||!feedback)return;
+  const raw=String(input.value||'').trim(),port=Number(raw);
+  if(!/^\d+$/.test(raw)||!Number.isInteger(port)||port<1||port>65535){
+    feedback.textContent='Enter a whole port number from 1 to 65535.';
+    return;
+  }
+  feedback.textContent='Saving…';
+  const ok=await runtimeSettings({http_port:port});
+  feedback.textContent=ok
+    ?'Saved. Close and reopen ProsperoAI on your PS5 to apply the new port.'
+    :($('runtime-feedback')?.textContent||'Could not save server port.');
+}
+if($('server-port-save'))$('server-port-save').onclick=()=>void saveServerPort();
+if($('server-port'))$('server-port').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();void saveServerPort();}};
 void runtimeSettings();
 document.querySelector('[data-page="settings"]').addEventListener('click', () => runtimeSettings());
 
